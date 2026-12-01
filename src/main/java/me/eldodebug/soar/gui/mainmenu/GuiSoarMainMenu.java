@@ -31,6 +31,7 @@ import me.eldodebug.soar.management.nanovg.font.Icon;
 import me.eldodebug.soar.management.profile.mainmenu.impl.Background;
 import me.eldodebug.soar.management.profile.mainmenu.impl.CustomBackground;
 import me.eldodebug.soar.management.profile.mainmenu.impl.DefaultBackground;
+import me.eldodebug.soar.utils.Multithreading;
 import me.eldodebug.soar.utils.animation.normal.Animation;
 import me.eldodebug.soar.utils.animation.normal.Direction;
 import me.eldodebug.soar.utils.animation.normal.other.DecelerateAnimation;
@@ -341,7 +342,7 @@ public class GuiSoarMainMenu extends GuiScreen {
 						}
 						
 						if(MouseUtils.isInside(mouseX, mouseY, 6, 6 + offsetY, maxUserWidth + 20, 20)) {
-							accountManager.getAuthenticator().loginWithRefreshToken(acc.getRefreshToken());
+							Multithreading.runAsync(() -> accountManager.getAuthenticator().restoreSession(acc));
 						}
 						
 						offsetY+=20;
