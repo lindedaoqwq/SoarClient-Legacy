@@ -55,11 +55,16 @@ public class AccountManager {
 		
 		if(getAccountByName(currentAccount) != null) {
 			
-			SoarLogger.info("Restoring account " + currentAccount + " (type=" + getAccountByName(currentAccount).getType() + ", tokenLength=" + (getAccountByName(currentAccount).getRefreshToken() == null ? "null" : getAccountByName(currentAccount).getRefreshToken().length()) + ")");
+			final Account savedAccount = getAccountByName(currentAccount);
 			
-			if(getAccountByName(currentAccount).getType().equals(AccountType.MICROSOFT)) {
+			SoarLogger.info("Restoring account " + currentAccount + " (type=" + savedAccount.getType()
+					+ ", refreshTokenLength=" + (savedAccount.getRefreshToken() == null ? "null" : savedAccount.getRefreshToken().length())
+					+ ", accessTokenLength=" + (savedAccount.getAccessToken() == null ? "null" : savedAccount.getAccessToken().length())
+					+ ", expiresIn=" + (savedAccount.getExpiresAt() - System.currentTimeMillis()) + "ms)");
+			
+			if(savedAccount.getType().equals(AccountType.MICROSOFT)) {
 				Multithreading.runAsync(()-> {
-					authenticator.loginWithRefreshToken(getAccountByName(currentAccount).getRefreshToken());
+					authenticator.restoreSession(savedAccount);
 				});
 			}else {
 				
@@ -96,6 +101,8 @@ public class AccountManager {
 				accJsonObject.addProperty("Name", acc.getName());
 				accJsonObject.addProperty("UUID", acc.getUuid());
 				accJsonObject.addProperty("Refresh Token", acc.getRefreshToken());
+				accJsonObject.addProperty("Access Token", acc.getAccessToken());
+				accJsonObject.addProperty("Expires At", acc.getExpiresAt());
 				accJsonObject.addProperty("Account Type", acc.getType().getId());
 				
 				jsonArray.add(accJsonObject);
@@ -141,8 +148,13 @@ public class AccountManager {
 						JsonElement jsonElement = (JsonElement) iterator.next();
 						JsonObject accJsonObject = gson.fromJson(jsonElement, JsonObject.class);
 						
-						accounts.add(new Account(JsonUtils.getStringProperty(accJsonObject, "Name", "null"), JsonUtils.getStringProperty(accJsonObject, "UUID", "null"),
-								JsonUtils.getStringProperty(accJsonObject, "Refresh Token", "0"), AccountType.getAccountTypeById(JsonUtils.getIntProperty(accJsonObject, "Account Type", 0))));
+						Account account = new Account(JsonUtils.getStringProperty(accJsonObject, "Name", "null"), JsonUtils.getStringProperty(accJsonObject, "UUID", "null"),
+								JsonUtils.getStringProperty(accJsonObject, "Refresh Token", "0"), AccountType.getAccountTypeById(JsonUtils.getIntProperty(accJsonObject, "Account Type", 0)));
+						
+						account.setAccessToken(JsonUtils.getStringProperty(accJsonObject, "Access Token", null));
+						account.setExpiresAt(JsonUtils.getLongProperty(accJsonObject, "Expires At", 0L));
+						
+						accounts.add(account);
 					}
 				}
 			}

@@ -4,7 +4,8 @@ import java.io.File;
 
 public class Account {
 
-	private String name, uuid, refreshToken;
+	private String name, uuid, refreshToken, accessToken;
+	private long expiresAt;
 	private File skinFile;
 	private AccountType type;
 	
@@ -37,6 +38,27 @@ public class Account {
 
 	public void setUuid(String uuid) {
 		this.uuid = uuid;
+	}
+
+	public String getAccessToken() {
+		return accessToken;
+	}
+
+	public void setAccessToken(String accessToken) {
+		this.accessToken = accessToken;
+	}
+
+	/**
+	 * Expiry of the Minecraft access token in epoch milliseconds. A stored
+	 * token is reused while this is still in the future, so the launcher does
+	 * not have to run the whole Microsoft/Xbox chain on every start.
+	 */
+	public long getExpiresAt() {
+		return expiresAt;
+	}
+
+	public void setExpiresAt(long expiresAt) {
+		this.expiresAt = expiresAt;
 	}
 
 	public AccountType getType() {
