@@ -33,6 +33,11 @@ public class MicrosoftAuthentication {
 	private static final String CLIENT_ID = "00000000402b5328";
 	private static final String REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf";
 	private static final String TOKEN_URL = "https://login.live.com/oauth20_token.srf";
+	// The reference launcher requests the Xbox Live relying party scope on both
+	// the authorize and the token exchange request.
+	private static final String SCOPE = "service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL";
+	private static final long TOKEN_LIFETIME_MS = 86400L * 1000L;
+	private static final long EXPIRY_MARGIN_MS = 60L * 1000L;
 	private static final String XBL_AUTH_URL = "https://user.auth.xboxlive.com/user/authenticate";
 	private static final String XSTS_URL = "https://xsts.auth.xboxlive.com/xsts/authorize";
 	private static final String XBOX_PROFILE_URL = "https://profile.xboxlive.com/users/me/profile/settings?settings=PublicGamerpic,Gamertag";
@@ -81,41 +86,104 @@ public class MicrosoftAuthentication {
 		skinDownloader = new SkinDownloader();
 	}
 
-	public void loginWithRefreshToken(String refreshToken) {
-
-		if (refreshToken == null || refreshToken.isEmpty() || refreshToken.equals("0") || refreshToken.equals("null")) {
-			SoarLogger.error("Refresh token is missing for the current account, login required");
-			return;
-		}
+	/**
+	 * Restores the session of a stored account, mirroring the reference
+	 * launcher: a stored access token that has not expired yet is reused
+	 * without any network request, and only an expired/missing token triggers
+	 * the refresh chain. A failed refresh must never log the user out, the
+	 * stored session simply stays in place for offline play.
+	 */
+	public boolean restoreSession(Account account) {
 
 		loginSucceeded = false;
 		loginProgress = 0;
 		loginStage = null;
 		lastError = null;
 
-		SoarLogger.info("Refreshing Microsoft token (length=" + refreshToken.length() + ")");
+		if (account == null) {
+			return false;
+		}
+
+		long now = System.currentTimeMillis();
+		String accessToken = account.getAccessToken();
+		boolean hasAccessToken = !isMissing(accessToken);
+
+		// Apply the stored session first so singleplayer and offline servers
+		// keep working even if the token has expired and the refresh fails.
+		if (hasAccessToken) {
+			((IMixinMinecraft) mc).setSession(new Session(account.getName(), account.getUuid(), accessToken, "mojang"));
+		}
+
+		// The restore task can start before Soar finished assigning its
+		// managers, so the lookup has to tolerate a null account manager.
+		Soar instance = Soar.getInstance();
+
+		if (instance != null && instance.getAccountManager() != null) {
+			instance.getAccountManager().setCurrentAccount(account);
+		}
+
+		if (hasAccessToken && account.getExpiresAt() - now > EXPIRY_MARGIN_MS) {
+
+			SoarLogger.info("Reusing stored Microsoft token for " + account.getName()
+					+ " (expires in " + ((account.getExpiresAt() - now) / 1000L) + "s)");
+
+			loginSucceeded = true;
+			setProgress(100, null);
+			return true;
+		}
+
+		if (isMissing(account.getRefreshToken())) {
+			SoarLogger.error("No Microsoft refresh token stored for " + account.getName() + ", login required");
+			return false;
+		}
+
+		SoarLogger.info("Stored Microsoft token expired or missing, refreshing (account=" + account.getName() + ")");
 
 		try {
-
-			JsonObject response = HttpUtils.readJson(TOKEN_URL + "?client_id=" + CLIENT_ID + "&grant_type=refresh_token&refresh_token=" + refreshToken, null);
-
-			if (response == null) {
-				SoarLogger.error("Refresh token request failed (network unavailable)");
-				return;
-			}
-
-			if (!response.has("access_token")) {
-				SoarLogger.error("Refresh token rejected: " + describeError(response));
-				return;
-			}
-
-			SoarLogger.info("Refresh token accepted, exchanging with Xbox Live");
-
-			getXboxLiveToken(response.get("access_token").getAsString(),
-					response.has("refresh_token") ? response.get("refresh_token").getAsString() : refreshToken);
+			refreshForAccount(account.getRefreshToken());
 		} catch (Throwable e) {
-			SoarLogger.error("Refresh token login failed", new Exception(e));
+			SoarLogger.error("Microsoft token refresh failed", new Exception(e));
 		}
+
+		if (!loginSucceeded) {
+			// Reference behaviour: network problems during a refresh fall back
+			// to the stored session instead of forcing a new login.
+			if (hasAccessToken) {
+				SoarLogger.warn("Keeping stored session for " + account.getName() + " after refresh failure");
+			}
+
+			loginStage = null;
+			return false;
+		}
+
+		return true;
+	}
+
+	private void refreshForAccount(String refreshToken) {
+
+		SoarLogger.info("Refreshing Microsoft token (length=" + refreshToken.length() + ")");
+
+		JsonObject response = HttpUtils.readJson(TOKEN_URL + "?client_id=" + CLIENT_ID + "&scope=" + SCOPE
+				+ "&grant_type=refresh_token&refresh_token=" + refreshToken, null);
+
+		if (response == null) {
+			SoarLogger.error("Refresh token request failed (network unavailable)");
+			return;
+		}
+
+		if (!response.has("access_token")) {
+			SoarLogger.error("Refresh token rejected: " + describeError(response));
+			return;
+		}
+
+		SoarLogger.info("Refresh token accepted, exchanging with Xbox Live");
+
+		getXboxLiveToken(response.get("access_token").getAsString(),
+				response.has("refresh_token") ? response.get("refresh_token").getAsString() : refreshToken);
+	}
+
+	private static boolean isMissing(String token) {
+		return token == null || token.isEmpty() || token.equals("0") || token.equals("null");
 	}
 
 	public boolean loginWithUrl(String url) {
@@ -162,7 +230,7 @@ public class MicrosoftAuthentication {
 
 		setProgress(10, TranslateText.LOGIN_STAGE_TOKEN);
 
-		JsonObject response = HttpUtils.readJson(TOKEN_URL + "?client_id=" + CLIENT_ID
+		JsonObject response = HttpUtils.readJson(TOKEN_URL + "?client_id=" + CLIENT_ID + "&scope=" + SCOPE
 				+ "&grant_type=authorization_code&redirect_uri=" + REDIRECT_URI + "&code=" + code, null);
 
 		if (response == null) {
@@ -456,6 +524,14 @@ public class MicrosoftAuthentication {
 			account.setUuid(uuid);
 			account.setRefreshToken(refreshToken);
 		}
+
+		// Store the Minecraft access token together with its expiry so the next
+		// launch can reuse it directly instead of running the whole chain again.
+		account.setAccessToken(token);
+		account.setExpiresAt(System.currentTimeMillis() + TOKEN_LIFETIME_MS);
+
+		SoarLogger.info("Stored Microsoft session for " + name + " (accessTokenLength=" + token.length()
+				+ ", expiresIn=" + (TOKEN_LIFETIME_MS / 1000L) + "s)");
 
 		if (!headDir.exists()) {
 			fileManager.createDir(headDir);
