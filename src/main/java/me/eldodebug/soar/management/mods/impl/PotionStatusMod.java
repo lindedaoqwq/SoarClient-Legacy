@@ -22,6 +22,8 @@ import net.minecraft.util.ResourceLocation;
 
 public class PotionStatusMod extends HUDMod {
 
+	private static final ResourceLocation POTION_ICONS = new ResourceLocation("textures/gui/container/inventory.png");
+
 	private int maxString, prevPotionCount;
 	
 	private BooleanSetting compactSetting = new BooleanSetting(TranslateText.COMPACT, this, false);
@@ -44,7 +46,10 @@ public class PotionStatusMod extends HUDMod {
 	
 	@EventTarget
 	public void onRender2D(EventRender2D event) {
-		
+
+		// Bind the sprite sheet once per frame instead of once per potion.
+		mc.getTextureManager().bindTexture(POTION_ICONS);
+
 		NanoVGManager nvg = Soar.getInstance().getNanoVGManager();
 		
 		nvg.setupAndDraw(() -> drawNanoVG(nvg));
@@ -58,7 +63,6 @@ public class PotionStatusMod extends HUDMod {
             	
                 Potion potion = Potion.potionTypes[potioneffect.getPotionID()];
                 GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-            	mc.getTextureManager().bindTexture(new ResourceLocation("textures/gui/container/inventory.png"));
                 int index = potion.getStatusIconIndex();
                 GlStateManager.enableBlend();
                 

@@ -3,6 +3,8 @@ package me.eldodebug.soar.management.nanovg;
 import java.awt.Color;
 import java.io.File;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.lwjgl.nanovg.NVGColor;
 import org.lwjgl.nanovg.NVGLUFramebuffer;
@@ -31,7 +33,47 @@ public class NanoVGManager {
 	private Minecraft mc = Minecraft.getMinecraft();
 	
 	private HashMap<Integer, NVGColor> colorCache = new HashMap<Integer, NVGColor>();
-	
+	private HashMap<Long, NVGColor> alphaColorCache = new HashMap<Long, NVGColor>();
+
+	// Shadow steps use a fixed black alpha ramp; no need to allocate a Color
+	// for every step of every HUD panel every frame.
+	private static final Color[] SHADOW_COLORS = new Color[16];
+
+	static {
+		for (int i = 0; i < SHADOW_COLORS.length; i++) {
+			SHADOW_COLORS[i] = new Color(0, 0, 0, Math.min(255, i * 2 + 1));
+		}
+	}
+
+	// NanoVG structs are native memory. Allocating/filling/freeing a fresh
+	// NVGPaint for every rounded background and image each frame produces a
+	// constant stream of native allocations (and leaks on paths that forget
+	// free()). These are reusable scratch instances instead.
+	private final NVGPaint scratchPaint = NVGPaint.create();
+	private final float[] textBounds = new float[4];
+	private final int[] imageSizeW = new int[1];
+	private final int[] imageSizeH = new int[1];
+
+	// Gradient angle is time based but identical for every shape in a frame.
+	private float gradientCos;
+	private float gradientSin;
+
+	private static final Color TRANSPARENT = new Color(0, 0, 0, 0);
+	private static final int TEXT_WIDTH_CACHE_SIZE = 2048;
+
+	// Most callers measure the exact same String instance several times in a
+	// row; avoid even building a cache key for that case.
+	private String lastWidthText;
+	private Font lastWidthFont;
+	private float lastWidthSize;
+	private float lastWidthValue;
+	private final LinkedHashMap<String, Float> textWidthCache = new LinkedHashMap<String, Float>(256, 0.75F, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, Float> eldest) {
+			return size() > TEXT_WIDTH_CACHE_SIZE;
+		}
+	};
+
 	private long nvg;
 	private static int backend = 0;
 
@@ -133,6 +175,9 @@ public class NanoVGManager {
     	ScaledResolution sr = new ScaledResolution(mc);
     	
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        float tick = (System.currentTimeMillis() % 3600L) / 570F;
+        gradientCos = (float) gradientCos;
+        gradientSin = (float) gradientSin;
         NanoVG.nvgBeginFrame(nvg, mc.displayWidth, mc.displayHeight, 1);
         
         if(scale) {
@@ -163,12 +208,12 @@ public class NanoVGManager {
     
     public void drawAlphaBar(float x, float y, float width, float height, float radius, Color color) {
     	
-        NVGPaint bg = NVGPaint.create();
-        
+        NVGPaint bg = scratchPaint;
+
         NanoVG.nvgBeginPath(nvg);
         NanoVG.nvgRoundedRect(nvg, x, y, width, height, radius);
         NVGColor nvgColor = getColor(color);
-        NVGColor nvgColor2 = getColor(new Color(0, 0, 0, 0));
+        NVGColor nvgColor2 = getColor(TRANSPARENT);
         NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x, y, x + width, y, nvgColor2, nvgColor, bg));
         NanoVG.nvgFill(nvg);
     }
@@ -177,18 +222,18 @@ public class NanoVGManager {
     	
         drawRoundedRect(x, y, width, height, radius, color);
 
-        NVGPaint bg = NVGPaint.create();
+        NVGPaint bg = scratchPaint;
         NanoVG.nvgBeginPath(nvg);
         NanoVG.nvgRoundedRect(nvg, x, y, width, height, radius);
         NVGColor nvgColor = getColor(Color.WHITE);
-        NVGColor nvgColor2 = getColor(new Color(0, 0, 0, 0));
+        NVGColor nvgColor2 = getColor(TRANSPARENT);
         NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x + 8, y + 8, x + width, y, nvgColor, nvgColor2, bg));
         NanoVG.nvgFill(nvg);
 
-        NVGPaint bg2 = NVGPaint.create();
+        NVGPaint bg2 = scratchPaint;
         NanoVG.nvgBeginPath(nvg);
         NanoVG.nvgRoundedRect(nvg, x, y, width, height, radius);
-        NVGColor nvgColor3 = getColor(new Color(0, 0, 0, 0));
+        NVGColor nvgColor3 = getColor(TRANSPARENT);
         NVGColor nvgColor4 = getColor(Color.BLACK);
         
         NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x + 8, y + 8, x, y + height, nvgColor3, nvgColor4, bg2));
@@ -230,9 +275,8 @@ public class NanoVGManager {
 	
 	public void drawGradientRect(float x, float y, float width, float height, Color color1, Color color2) {
 		
-		NVGPaint bg = NVGPaint.create();
+		NVGPaint bg = scratchPaint;
 		
-		float tick = ((System.currentTimeMillis() % 3600) / 570F);
 		float max = Math.max(width, height);
 		
 		NanoVG.nvgBeginPath(nvg);
@@ -244,15 +288,14 @@ public class NanoVGManager {
 		NanoVG.nvgFillColor(nvg, nvgColor1);
 		NanoVG.nvgFillColor(nvg, nvgColor2);
 		
-		NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x + width / 2 - (max / 2) * MathUtils.cos(tick), y + height / 2 - (max / 2) * MathUtils.sin(tick), x + width / 2 + (max / 2) * MathUtils.cos(tick), y + height / 2 + (max + 2f) * MathUtils.sin(tick), nvgColor1, nvgColor2, bg));
+		NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x + width / 2 - (max / 2) * gradientCos, y + height / 2 - (max / 2) * gradientSin, x + width / 2 + (max / 2) * gradientCos, y + height / 2 + (max + 2f) * gradientSin, nvgColor1, nvgColor2, bg));
 		NanoVG.nvgFill(nvg);
 	}
 	
 	public void drawGradientRoundedRect(float x, float y, float width, float height, float radius, Color color1, Color color2) {
 		
-		NVGPaint bg = NVGPaint.create();
+		NVGPaint bg = scratchPaint;
 		
-		float tick = ((System.currentTimeMillis() % 3600) / 570F);
 		float max = Math.max(width, height);
 		
 		NanoVG.nvgBeginPath(nvg);
@@ -264,7 +307,7 @@ public class NanoVGManager {
 		NanoVG.nvgFillColor(nvg, nvgColor1);
 		NanoVG.nvgFillColor(nvg, nvgColor2);
 		
-		NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x + width / 2 - (max / 2) * MathUtils.cos(tick), y + height / 2 - (max / 2) * MathUtils.sin(tick), x + width / 2 + (max / 2) * MathUtils.cos(tick), y + height / 2 + (max + 2f) * MathUtils.sin(tick), nvgColor1, nvgColor2, bg));
+		NanoVG.nvgFillPaint(nvg, NanoVG.nvgLinearGradient(nvg, x + width / 2 - (max / 2) * gradientCos, y + height / 2 - (max / 2) * gradientSin, x + width / 2 + (max / 2) * gradientCos, y + height / 2 + (max + 2f) * gradientSin, nvgColor1, nvgColor2, bg));
 		NanoVG.nvgFill(nvg);
 	}
 	
@@ -280,23 +323,23 @@ public class NanoVGManager {
 	}
 	
 	public void drawGradientOutlineRoundedRect(float x, float y, float width, float height, float radius, float strokeWidth, Color color1, Color color2) {
-		
-		NVGPaint bg = NVGPaint.create();
-		
-		float tick = ((System.currentTimeMillis() % 3600) / 570F);
+		drawGradientOutlineRoundedRect(x, y, width, height, radius, strokeWidth, color1, color2, -1);
+	}
+
+	public void drawGradientOutlineRoundedRect(float x, float y, float width, float height, float radius, float strokeWidth, Color color1, Color color2, int alpha) {
+
+		NVGPaint bg = scratchPaint;
+
 		float max = Math.max(width, height);
-		
+
 		NanoVG.nvgBeginPath(nvg);
 		NanoVG.nvgRoundedRect(nvg, x, y, width, height, radius);
-		
-		NVGColor nvgColor1 = getColor(color1);
-		NVGColor nvgColor2 = getColor(color2);
-		
-		NanoVG.nvgFillColor(nvg, nvgColor1);
-		NanoVG.nvgFillColor(nvg, nvgColor2);
-		
+
+		NVGColor nvgColor1 = alpha < 0 ? getColor(color1) : getColor(color1, alpha);
+		NVGColor nvgColor2 = alpha < 0 ? getColor(color2) : getColor(color2, alpha);
+
 		NanoVG.nvgStrokeWidth(nvg, strokeWidth);
-		NanoVG.nvgStrokePaint(nvg, NanoVG.nvgLinearGradient(nvg, x + width / 2 - (max / 2) * MathUtils.cos(tick), y + height / 2 - (max / 2) * MathUtils.sin(tick), x + width / 2 + (max / 2) * MathUtils.cos(tick), y + height / 2 + (max + 2f) * MathUtils.sin(tick), nvgColor1, nvgColor2, bg));
+		NanoVG.nvgStrokePaint(nvg, NanoVG.nvgLinearGradient(nvg, x + width / 2 - (max / 2) * gradientCos, y + height / 2 - (max / 2) * gradientSin, x + width / 2 + (max / 2) * gradientCos, y + height / 2 + (max + 2f) * gradientSin, nvgColor1, nvgColor2, bg));
 		NanoVG.nvgStroke(nvg);
 	}
 	
@@ -328,28 +371,29 @@ public class NanoVGManager {
 
 	
 	public void drawShadow(float x, float y, float width, float height, float radius, int strength) {
-		
-		int alpha = 1;
-		
-		for(float f = strength; f > 0; f--) {
-			drawOutlineRoundedRect(x - (f / 2), y - (f / 2), width + f, height + f, radius + 2, f, new Color(0, 0, 0, alpha));
 
-			alpha+=2;
+		int index = 0;
+
+		for(float f = strength; f > 0; f--) {
+			Color color = SHADOW_COLORS[Math.min(index, SHADOW_COLORS.length - 1)];
+			drawOutlineRoundedRect(x - (f / 2), y - (f / 2), width + f, height + f, radius + 2, f, color);
+
+			index++;
 		}
 	}
-	
+
 	public void drawShadow(float x, float y, float width, float height, float radius) {
 		drawShadow(x, y, width, height, radius, 7);
 	}
-	
-	public void drawGradientShadow(float x, float y, float width, float height, float radius, Color color1, Color color2) {
-		
-		int alpha = 1;
-		
-		for(float f = 10; f > 0; f--) {
-			drawGradientOutlineRoundedRect(x - (f / 2), y - (f / 2), width + f, height + f, radius + 2, f, ColorUtils.applyAlpha(color1, alpha), ColorUtils.applyAlpha(color2, alpha));
 
-			alpha+=3;
+	public void drawGradientShadow(float x, float y, float width, float height, float radius, Color color1, Color color2) {
+
+		int alpha = 1;
+
+		for(float f = 10; f > 0; f--) {
+			drawGradientOutlineRoundedRect(x - (f / 2), y - (f / 2), width + f, height + f, radius + 2, f, color1, color2, alpha);
+
+			alpha += 3;
 		}
 	}
 	
@@ -377,7 +421,7 @@ public class NanoVGManager {
 	
 	public void drawGradientCircle(float x, float y, float radius, Color color1, Color color2) {
 		
-		NVGPaint bg = NVGPaint.create();
+		NVGPaint bg = scratchPaint;
 		
 		NanoVG.nvgBeginPath(nvg);
 		NanoVG.nvgCircle(nvg, x, y, radius);
@@ -415,26 +459,59 @@ public class NanoVGManager {
 	}
 	
 	public float getTextWidth(String text, float size, Font font) {
-		
-	    float[] bounds = new float[4];
-	    
-	    NanoVG.nvgFontSize(nvg, size);
-	    NanoVG.nvgFontFace(nvg, font.getName());
-	    NanoVG.nvgTextBounds(nvg, 0, 0, text, bounds);
-	    NanoVG.nvgTextAlign(nvg, NanoVG.NVG_ALIGN_LEFT | NanoVG.NVG_ALIGN_MIDDLE);
-	    
-	    return bounds[2] - bounds[0];
+
+		if (text == null) {
+			return 0;
+		}
+
+		if (text == lastWidthText && font == lastWidthFont && size == lastWidthSize) {
+			return lastWidthValue;
+		}
+
+		// The same HUD strings are measured several times per frame (layout,
+		// centering, clipping). Cache the measured width; size and font are
+		// part of the key. Very long strings (chat/tooltips) are not cached.
+		String key = null;
+
+		if (text.length() <= 256) {
+			key = font.getName() + '\0' + size + '\0' + text;
+			Float cached = textWidthCache.get(key);
+
+			if (cached != null) {
+				lastWidthText = text;
+				lastWidthFont = font;
+				lastWidthSize = size;
+				lastWidthValue = cached.floatValue();
+				return lastWidthValue;
+			}
+		}
+
+		NanoVG.nvgFontSize(nvg, size);
+		NanoVG.nvgFontFace(nvg, font.getName());
+		NanoVG.nvgTextBounds(nvg, 0, 0, text, textBounds);
+		NanoVG.nvgTextAlign(nvg, NanoVG.NVG_ALIGN_LEFT | NanoVG.NVG_ALIGN_MIDDLE);
+
+		float width = textBounds[2] - textBounds[0];
+
+		if (key != null) {
+			textWidthCache.put(key, Float.valueOf(width));
+		}
+
+		lastWidthText = text;
+		lastWidthFont = font;
+		lastWidthSize = size;
+		lastWidthValue = width;
+
+		return width;
 	}
 	
 	public float getTextHeight(String text, float size, Font font) {
-		
-	    float[] bounds = new float[4];
-	    
+
 	    NanoVG.nvgFontSize(nvg, size);
 	    NanoVG.nvgFontFace(nvg, font.getName());
-	    NanoVG.nvgTextBounds(nvg, 0, 0, text, bounds);
+	    NanoVG.nvgTextBounds(nvg, 0, 0, text, textBounds);
 
-	    return bounds[3] - bounds[1];
+	    return textBounds[3] - textBounds[1];
 	}
 	
 	public void scale(float x, float y, float scale) {
@@ -471,7 +548,7 @@ public class NanoVGManager {
 		
         if (assetManager.loadSvg(nvg, location, width, height)) {
         	
-            NVGPaint imagePaint = NVGPaint.calloc();
+            NVGPaint imagePaint = scratchPaint;
             
             int image = assetManager.getSvg(location, width, height);
             
@@ -485,7 +562,7 @@ public class NanoVGManager {
             NanoVG.nvgFillPaint(nvg, imagePaint);
             NanoVG.nvgFill(nvg);            
 
-            imagePaint.free();
+
         }
 	}
 	
@@ -493,7 +570,7 @@ public class NanoVGManager {
 		
 		if(assetManager.loadImage(nvg, location)) {
 			
-			NVGPaint imagePaint = NVGPaint.calloc();
+			NVGPaint imagePaint = scratchPaint;
 			
 			int image = assetManager.getImage(location);
 			
@@ -512,7 +589,7 @@ public class NanoVGManager {
 		
 		if(assetManager.loadImage(nvg, file)) {
 			
-			NVGPaint imagePaint = NVGPaint.calloc();
+			NVGPaint imagePaint = scratchPaint;
 			
 			int image = assetManager.getImage(file);
 			
@@ -533,8 +610,8 @@ public class NanoVGManager {
 			
 			int image = assetManager.getImage(texture);
 			
-			NanoVG.nvgImageSize(nvg, image, new int[]{(int) width}, new int[]{-(int) height});
-	        NVGPaint p = NVGPaint.calloc();
+			NanoVG.nvgImageSize(nvg, image, imageSizeW, imageSizeH);
+	        NVGPaint p = scratchPaint;
 	        
 	        NanoVG.nvgImagePattern(nvg, x, y, width, height, 0, image, alpha, p);
 	        NanoVG.nvgBeginPath(nvg);
@@ -543,7 +620,7 @@ public class NanoVGManager {
 	        NanoVG.nvgFill(nvg);
 	        NanoVG.nvgClosePath(nvg);
 	        
-	        p.free();
+
 		}
 	}
 	
@@ -557,8 +634,8 @@ public class NanoVGManager {
 			
 			int image = assetManager.getImage(texture);
 			
-			NanoVG.nvgImageSize(nvg, image, new int[]{(int) width}, new int[]{-(int) height});
-	        NVGPaint p = NVGPaint.calloc();
+			NanoVG.nvgImageSize(nvg, image, imageSizeW, imageSizeH);
+	        NVGPaint p = scratchPaint;
 	        
 	        NanoVG.nvgImagePattern(nvg, x, y, width, height, 0, image, alpha, p);
 	        NanoVG.nvgBeginPath(nvg);
@@ -567,7 +644,7 @@ public class NanoVGManager {
 	        NanoVG.nvgFill(nvg);
 	        NanoVG.nvgClosePath(nvg);
 	        
-	        p.free();
+
 		}
 	}
 	
@@ -587,8 +664,8 @@ public class NanoVGManager {
 			
 			int image = assetManager.getImage(texture);
 			
-			NanoVG.nvgImageSize(nvg, image, new int[]{(int) width}, new int[]{-(int) height});
-	        NVGPaint p = NVGPaint.calloc();
+			NanoVG.nvgImageSize(nvg, image, imageSizeW, imageSizeH);
+	        NVGPaint p = scratchPaint;
 	        
 	        float sizeMultiplier = 8;
 	        
@@ -606,7 +683,7 @@ public class NanoVGManager {
 	        NanoVG.nvgFill(nvg);
 	        NanoVG.nvgClosePath(nvg);
 	        
-	        p.free();
+
 		}
 	}
 	
@@ -618,7 +695,7 @@ public class NanoVGManager {
 		
 		if(assetManager.loadImage(nvg, location)) {
 			
-			NVGPaint imagePaint = NVGPaint.calloc();
+			NVGPaint imagePaint = scratchPaint;
 			
 			int image = assetManager.getImage(location);
 			
@@ -641,7 +718,7 @@ public class NanoVGManager {
 		
 		if(assetManager.loadImage(nvg, file)) {
 			
-			NVGPaint imagePaint = NVGPaint.calloc();
+			NVGPaint imagePaint = scratchPaint;
 			
 			int image = assetManager.getImage(file);
 			
@@ -681,21 +758,38 @@ public class NanoVGManager {
 	}
 	
 	public NVGColor getColor(Color color) {
-		
+
 		if(color == null) {
 			color = Color.RED;
 		}
-		
-		if(colorCache.containsKey(color.getRGB())) {
-			return colorCache.get(color.getRGB());
+
+		int rgb = color.getRGB();
+		NVGColor nvgColor = colorCache.get(rgb);
+
+		if (nvgColor == null) {
+			nvgColor = NVGColor.create();
+			NanoVG.nvgRGBA((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) color.getAlpha(), nvgColor);
+			colorCache.put(rgb, nvgColor);
 		}
-		
-		NVGColor nvgColor = NVGColor.create();
-		
-		NanoVG.nvgRGBA((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) color.getAlpha(), nvgColor);
-		
-		colorCache.put(color.getRGB(), nvgColor);
-		
+
+		return nvgColor;
+	}
+
+	private NVGColor getColor(Color color, int alpha) {
+
+		if(color == null) {
+			color = Color.RED;
+		}
+
+		long key = ((long) (color.getRGB() & 0xFFFFFF) << 8) | (alpha & 0xFF);
+		NVGColor nvgColor = alphaColorCache.get(key);
+
+		if (nvgColor == null) {
+			nvgColor = NVGColor.create();
+			NanoVG.nvgRGBA((byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue(), (byte) alpha, nvgColor);
+			alphaColorCache.put(key, nvgColor);
+		}
+
 		return nvgColor;
 	}
 	
@@ -718,6 +812,10 @@ public class NanoVGManager {
 		return text + (isRemoved ? "..." : "");
 	}
 	
+	public void clearTextWidthCache() {
+		textWidthCache.clear();
+	}
+
 	public long getContext() {
 		return nvg;
 	}

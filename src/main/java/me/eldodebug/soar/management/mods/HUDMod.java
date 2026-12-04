@@ -21,6 +21,50 @@ public class HUDMod extends Mod {
 	private int x, y, draggingX, draggingY, width, height;
 	private float scale;
 	private boolean dragging, draggable;
+
+	// Theme lookup used to run 11 TranslateText comparisons for every HUD
+	// background, every frame. The option only changes in the GUI, so cache
+	// the resolved flags until the selected option instance changes.
+	private Option cachedThemeOption;
+	private int themeFlags;
+	private int lastWhiteAlpha = -1;
+	private Color lastWhiteColor;
+
+	private static final int THEME_NORMAL = 1;
+	private static final int THEME_VANILLA = 1 << 1;
+	private static final int THEME_GLOW = 1 << 2;
+	private static final int THEME_VANILLA_GLOW = 1 << 3;
+	private static final int THEME_OUTLINE = 1 << 4;
+	private static final int THEME_OUTLINE_GLOW = 1 << 5;
+	private static final int THEME_SHADOW = 1 << 6;
+	private static final int THEME_DARK = 1 << 7;
+	private static final int THEME_LIGHT = 1 << 8;
+
+	private int getThemeFlags() {
+
+		Option option = GlobalSettingsMod.getInstance().getModThemeSetting().getOption();
+
+		if (option == cachedThemeOption) {
+			return themeFlags;
+		}
+
+		cachedThemeOption = option;
+		TranslateText theme = option.getTranslate();
+		int flags = 0;
+
+		if (theme == TranslateText.NORMAL) flags |= THEME_NORMAL;
+		if (theme == TranslateText.VANILLA) flags |= THEME_VANILLA;
+		if (theme == TranslateText.GLOW) flags |= THEME_GLOW;
+		if (theme == TranslateText.VANILLA_GLOW) flags |= THEME_VANILLA_GLOW;
+		if (theme == TranslateText.OUTLINE) flags |= THEME_OUTLINE;
+		if (theme == TranslateText.OUTLINE_GLOW) flags |= THEME_OUTLINE_GLOW;
+		if (theme == TranslateText.SHADOW) flags |= THEME_SHADOW;
+		if (theme == TranslateText.DARK) flags |= THEME_DARK;
+		if (theme == TranslateText.LIGHT) flags |= THEME_LIGHT;
+
+		themeFlags = flags;
+		return flags;
+	}
 	
 	public HUDMod(TranslateText nameTranslate, TranslateText descriptionText) {
 		super(nameTranslate, descriptionText, ModCategory.HUD);
@@ -151,18 +195,17 @@ public class HUDMod extends Mod {
 		NanoVGManager nvg = instance.getNanoVGManager();
 		ColorManager colorManager = instance.getColorManager();
 		AccentColor currentColor = colorManager.getCurrentColor();
-		ComboSetting setting = GlobalSettingsMod.getInstance().getModThemeSetting();
-		Option theme = setting.getOption();
-		
-		boolean isNormal = theme.getTranslate().equals(TranslateText.NORMAL);
-		boolean isVanilla = theme.getTranslate().equals(TranslateText.VANILLA);
-		boolean isGlow = theme.getTranslate().equals(TranslateText.GLOW);
-		boolean isVanillaGlow = theme.getTranslate().equals(TranslateText.VANILLA_GLOW);
-		boolean isOutline = theme.getTranslate().equals(TranslateText.OUTLINE);
-		boolean isOutlineGlow = theme.getTranslate().equals(TranslateText.OUTLINE_GLOW);
-		boolean isShadow = theme.getTranslate().equals(TranslateText.SHADOW);
-		boolean isDark = theme.getTranslate().equals(TranslateText.DARK);
-		boolean isLight = theme.getTranslate().equals(TranslateText.LIGHT);
+		int themeFlags = getThemeFlags();
+
+		boolean isNormal = (themeFlags & THEME_NORMAL) != 0;
+		boolean isVanilla = (themeFlags & THEME_VANILLA) != 0;
+		boolean isGlow = (themeFlags & THEME_GLOW) != 0;
+		boolean isVanillaGlow = (themeFlags & THEME_VANILLA_GLOW) != 0;
+		boolean isOutline = (themeFlags & THEME_OUTLINE) != 0;
+		boolean isOutlineGlow = (themeFlags & THEME_OUTLINE_GLOW) != 0;
+		boolean isShadow = (themeFlags & THEME_SHADOW) != 0;
+		boolean isDark = (themeFlags & THEME_DARK) != 0;
+		boolean isLight = (themeFlags & THEME_LIGHT) != 0;
 		
 		float lastWidth = width * scale;
 		float lastHeight = height * scale;
@@ -247,18 +290,22 @@ public class HUDMod extends Mod {
 	}
 	
 	public Color getFontColor(int alpha) {
-		
-		ComboSetting setting = GlobalSettingsMod.getInstance().getModThemeSetting();
-		Option theme = setting.getOption();
-		
-		boolean isDark = theme.getTranslate().equals(TranslateText.DARK);
-		boolean isLight = theme.getTranslate().equals(TranslateText.LIGHT);
-		
-		if(isDark || isLight) {
-			return Soar.getInstance().getColorManager().getCurrentColor().getInterpolateColor(alpha);
+
+		int themeFlags = getThemeFlags();
+
+		if ((themeFlags & (THEME_DARK | THEME_LIGHT)) != 0) {
+			Color color = Soar.getInstance().getColorManager().getCurrentColor().getInterpolateColor();
+			return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha);
 		}
-		
-		return new Color(255, 255, 255, alpha);
+
+		// Plain white is by far the most common HUD text color; avoid creating
+		// a new Color object for every text label every frame.
+		if (lastWhiteAlpha != alpha) {
+			lastWhiteAlpha = alpha;
+			lastWhiteColor = new Color(255, 255, 255, alpha);
+		}
+
+		return lastWhiteColor;
 	}
 	
 	public Color getFontColor() {

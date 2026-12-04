@@ -1,10 +1,24 @@
 package me.eldodebug.soar.utils;
 
 import java.awt.Color;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import net.minecraft.client.renderer.GlStateManager;
 
 public class ColorUtils {
+
+	// HUD backgrounds call applyAlpha twice per panel per frame; animated
+	// alpha values still produce new keys, so keep this an LRU instead of an
+	// unbounded map.
+	private static final Map<Long, Color> ALPHA_COLOR_CACHE =
+			Collections.synchronizedMap(new LinkedHashMap<Long, Color>(128, 0.75F, true) {
+				@Override
+				protected boolean removeEldestEntry(Map.Entry<Long, Color> eldest) {
+					return size() > 512;
+				}
+			});
 
     public static Color getRainbow(int index, double speed, int alpha) {
         int angle = (int) ((System.currentTimeMillis() / speed + index) % 360);
@@ -94,12 +108,18 @@ public class ColorUtils {
 	}
 	
 	public static Color applyAlpha(Color color, int alpha) {
-		
-		int r = color.getRed();
-		int g = color.getGreen();
-		int b = color.getBlue();
-		
-		return new Color(r, g, b, alpha);
+
+		int rgb = color.getRGB() & 0xFFFFFF;
+		long key = ((long) rgb << 8) | (alpha & 0xFF);
+
+		Color cached = ALPHA_COLOR_CACHE.get(key);
+
+		if (cached == null) {
+			cached = new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha);
+			ALPHA_COLOR_CACHE.put(key, cached);
+		}
+
+		return cached;
 	}
 	
 	public static float getAlphaByInt(int color) {
