@@ -295,6 +295,9 @@ public class OptimizeUtils {
      * When a mod rewrites rendered text through EventText, the cached width of
      * the original string would be wrong, so the cache is bypassed entirely.
      */
+    private static long cachedEventRevision = -1L;
+    private static boolean cachedTextTransformers;
+
     private static boolean hasTextTransformers() {
 
         try {
@@ -305,7 +308,14 @@ public class OptimizeUtils {
                 return false;
             }
 
-            return instance.getEventManager().get(EventText.class) != null;
+            long revision = instance.getEventManager().getRevision();
+
+            if (revision != cachedEventRevision) {
+                cachedEventRevision = revision;
+                cachedTextTransformers = instance.getEventManager().get(EventText.class) != null;
+            }
+
+            return cachedTextTransformers;
 
         } catch (Throwable ignored) {
             return true;

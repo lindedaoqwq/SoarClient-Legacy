@@ -29,7 +29,13 @@ public abstract class Event {
 		ArrayHelper<Data> dataList = eventManager.get(event.getClass());
 		
 		if (dataList != null) {
-			for (Data data : dataList) {
+			// Index loop instead of the allocating Iterator of ArrayHelper.
+			Data[] datas = dataList.array();
+			for (int i = 0; i < datas.length; i++) {
+				Data data = datas[i];
+				if (data == null) {
+					continue;
+				}
 				try {
 					data.target.invoke(data.source, event);
 				} catch (IllegalAccessException e) {

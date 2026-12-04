@@ -101,6 +101,8 @@ public class OptifineUtils {
         return null;
     }
 
+    private static boolean renderDefaultsApplied;
+
     public static void disableFastRender() {
 
         Minecraft mc = Minecraft.getMinecraft();
@@ -111,13 +113,21 @@ public class OptifineUtils {
 
         if (SoarTweaker.hasOptifine && gameSettings_ofFastRender != null) {
             try {
-                gameSettings_ofFastRender.set(mc.gameSettings, false);
+                if (gameSettings_ofFastRender.getBoolean(mc.gameSettings)) {
+                    gameSettings_ofFastRender.setBoolean(mc.gameSettings, false);
+                }
             } catch (Throwable ignored) {
             }
         }
 
-        mc.gameSettings.useVbo = true;
-        mc.gameSettings.fboEnable = true;
+        // These are plain boolean field writes. OptifineUtils.disableFastRender
+        // used to run once per client tick for no reason; only touch them when
+        // they actually differ.
+        if (!renderDefaultsApplied || !mc.gameSettings.useVbo || !mc.gameSettings.fboEnable) {
+            mc.gameSettings.useVbo = true;
+            mc.gameSettings.fboEnable = true;
+            renderDefaultsApplied = true;
+        }
     }
 
     public static void applyMobileCompatibility() {

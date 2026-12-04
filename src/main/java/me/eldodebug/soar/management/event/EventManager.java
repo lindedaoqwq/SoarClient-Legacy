@@ -10,6 +10,14 @@ public class EventManager {
 
 	private Map<Class<?>, ArrayHelper<Data>> REGISTRY_MAP = new HashMap<Class<?>, ArrayHelper<Data>>();
 
+	// Bumped whenever listener registration changes. Hot queries (e.g. "are
+	// there any text transformers?") can cache their result against this.
+	private volatile long revision;
+
+	public long getRevision() {
+		return revision;
+	}
+
 	public void register(Object o) {
 
 		for (Method method : o.getClass().getDeclaredMethods()) {
@@ -40,6 +48,7 @@ public class EventManager {
 			if (!REGISTRY_MAP.get(clazz).contains(methodData)) {
 				REGISTRY_MAP.get(clazz).add(methodData);
 				sortListValue((Class<? extends Event>) clazz);
+				revision++;
 			}
 		} else {
 			REGISTRY_MAP.put((Class<? extends Event>) clazz, new ArrayHelper<Data>() {
@@ -47,6 +56,7 @@ public class EventManager {
 					this.add(methodData);
 				}
 			});
+			revision++;
 		}
 	}
 
@@ -61,6 +71,7 @@ public class EventManager {
 		}
 
 		cleanMap(true);
+		revision++;
 	}
 
 	public void unregister(final Object o, final Class<? extends Event> clazz) {
@@ -72,6 +83,7 @@ public class EventManager {
 			}
 
 			cleanMap(true);
+			revision++;
 		}
 	}
 
@@ -127,6 +139,7 @@ public class EventManager {
 
 	public void shutdown() {
 		REGISTRY_MAP.clear();
+		revision++;
 	}
 
 }
