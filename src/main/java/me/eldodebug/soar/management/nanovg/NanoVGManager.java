@@ -580,11 +580,9 @@ public class NanoVGManager {
 			NanoVG.nvgRect(nvg, x, y, width, height);
 			NanoVG.nvgFillPaint(nvg, imagePaint);
 			NanoVG.nvgFill(nvg);
-			
-			imagePaint.free();
 		}
 	}
-	
+
 	public void drawImage(File file, float x, float y, float width, float height) {
 		
 		if(assetManager.loadImage(nvg, file)) {
@@ -599,8 +597,6 @@ public class NanoVGManager {
 			NanoVG.nvgRect(nvg, x, y, width, height);
 			NanoVG.nvgFillPaint(nvg, imagePaint);
 			NanoVG.nvgFill(nvg);
-			
-			imagePaint.free();
 		}
 	}
 
@@ -705,11 +701,9 @@ public class NanoVGManager {
 			NanoVG.nvgRoundedRect(nvg, x, y, width, height, radius);
 			NanoVG.nvgFillPaint(nvg, imagePaint);
 			NanoVG.nvgFill(nvg);
-			
-			imagePaint.free();
 		}
 	}
-	
+
 	public void drawRoundedImage(ResourceLocation location, float x, float y, float width, float height, float radius) {
 		drawRoundedImage(location, x, y, width, height, radius, 1.0F);
 	}
@@ -728,11 +722,9 @@ public class NanoVGManager {
 			NanoVG.nvgRoundedRect(nvg, x, y, width, height, radius);
 			NanoVG.nvgFillPaint(nvg, imagePaint);
 			NanoVG.nvgFill(nvg);
-			
-			imagePaint.free();
 		}
 	}
-	
+
 	public void drawRoundedImage(File file, float x, float y, float width, float height, float radius) {
 		drawRoundedImage(file, x, y, width, height, radius, 1.0F);
 	}
