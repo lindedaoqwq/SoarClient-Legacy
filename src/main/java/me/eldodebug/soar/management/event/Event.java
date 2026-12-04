@@ -30,9 +30,13 @@ public abstract class Event {
 		
 		if (dataList != null) {
 			// Index loop instead of the allocating Iterator of ArrayHelper.
-			Data[] datas = dataList.array();
+			// ArrayHelper creates its backing store as Object[] (generic array
+			// creation), so the result must stay typed as Object[]: assigning
+			// it to Data[] inserts a checkcast that throws ClassCastException
+			// at runtime.
+			Object[] datas = dataList.array();
 			for (int i = 0; i < datas.length; i++) {
-				Data data = datas[i];
+				Data data = (Data) datas[i];
 				if (data == null) {
 					continue;
 				}
