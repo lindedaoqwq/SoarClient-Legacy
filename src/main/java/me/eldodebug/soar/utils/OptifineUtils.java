@@ -238,8 +238,18 @@ public class OptifineUtils {
                 return;
             }
 
-            Set<Object> usedRegions = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
-            collectUsedRegions(renderChunks, usedRegions);
+            if (viewFrustum != lastScanFrustum) {
+                lastScanFrustum = viewFrustum;
+                chunkScanCursor = 0;
+                usedRegionsThisCycle.clear();
+                regionMisses.clear();
+            }
+
+            boolean cycleComplete = collectUsedRegions(renderChunks, usedRegionsThisCycle);
+
+            if (!cycleComplete) {
+                return;
+            }
 
             int released = 0;
             Iterator<?> iterator = regionsByPosition.entrySet().iterator();
@@ -248,10 +258,25 @@ public class OptifineUtils {
 
                 Map.Entry<?, ?> entry = (Map.Entry<?, ?>) iterator.next();
                 Object[] vboRegions = (Object[]) entry.getValue();
+                Object position = entry.getKey();
 
-                if (isAnyRegionUsed(vboRegions, usedRegions)) {
+                if (isAnyRegionUsed(vboRegions, usedRegionsThisCycle)) {
+                    regionMisses.remove(position);
                     continue;
                 }
+
+                Integer misses = regionMisses.get(position);
+                int count = misses == null ? 1 : misses.intValue() + 1;
+
+                // Require several complete scans before deleting: a region
+                // created/reused shortly after its chunk was visited must not
+                // be released based on one partial cycle.
+                if (count < REGION_MISS_CYCLES) {
+                    regionMisses.put(position, Integer.valueOf(count));
+                    continue;
+                }
+
+                regionMisses.remove(position);
 
                 for (Object vboRegion : vboRegions) {
                     if (vboRegion != null) {
@@ -266,6 +291,8 @@ public class OptifineUtils {
                 released++;
             }
 
+            usedRegionsThisCycle.clear();
+
             if (released > 0) {
                 SoarLogger.info("OptiFine render regions released: " + released
                         + " (remaining " + regionsByPosition.size() + ")");
@@ -275,17 +302,37 @@ public class OptifineUtils {
         }
     }
 
-    private static void collectUsedRegions(RenderChunk[] renderChunks, Set<Object> usedRegions) {
+    private static final int CHUNK_SCAN_BATCH = 64;
+    private static final int REGION_MISS_CYCLES = 3;
+    private static int chunkScanCursor;
+    private static ViewFrustum lastScanFrustum;
+    private static final Set<Object> usedRegionsThisCycle =
+            Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+    private static final Map<Object, Integer> regionMisses = new IdentityHashMap<Object, Integer>();
 
-        if (renderChunks == null) {
-            return;
+    /** @return true when a full pass over the render chunks completed. */
+    private static boolean collectUsedRegions(RenderChunk[] renderChunks, Set<Object> usedRegions) {
+
+        if (renderChunks == null || renderChunks.length == 0) {
+            return true;
         }
 
-        for (RenderChunk renderChunk : renderChunks) {
+        // Scanning every render chunk (often 1000+) in one go caused the
+        // periodic hitch this cleanup was supposed to remove. Walk a fixed
+        // batch per pass and remember the cursor instead.
+        int scanned = 0;
+        int n = 0;
+
+        for (; n < renderChunks.length && scanned < CHUNK_SCAN_BATCH; n++) {
+
+            int index = (chunkScanCursor + n) % renderChunks.length;
+            RenderChunk renderChunk = renderChunks[index];
 
             if (renderChunk == null) {
                 continue;
             }
+
+            scanned++;
 
             for (int layer = 0; layer < 8; layer++) {
 
@@ -311,6 +358,10 @@ public class OptifineUtils {
                 }
             }
         }
+
+        chunkScanCursor = (chunkScanCursor + n) % renderChunks.length;
+
+        return n >= renderChunks.length || chunkScanCursor == 0;
     }
 
     private static boolean isAnyRegionUsed(Object[] vboRegions, Set<Object> usedRegions) {
@@ -346,7 +397,7 @@ public class OptifineUtils {
                 while (true) {
 
                     try {
-                        Thread.sleep(30000L);
+                        Thread.sleep(5000L);
                     } catch (InterruptedException e) {
                         return;
                     }

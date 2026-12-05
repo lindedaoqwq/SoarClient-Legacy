@@ -16,6 +16,10 @@ public class FPSBoostMod extends Mod {
 
 	private static FPSBoostMod instance;
 
+	// Scanning the entity list every client tick is unnecessary for this
+	// cleanup; run it a few times per second.
+	private int removeBotCooldown;
+
 	private BooleanSetting chunkDelaySetting = new BooleanSetting(TranslateText.CHUNK_DELAY, this, false);
 	private NumberSetting delaySetting = new NumberSetting(TranslateText.DELAY, this, 5, 1, 12, true);
 	private BooleanSetting hideArmorStandSetting = new BooleanSetting(TranslateText.HIDE_ARMOR_STAND, this, false);
@@ -30,7 +34,9 @@ public class FPSBoostMod extends Mod {
 	@EventTarget
 	public void onUpdate(EventUpdate event) {
 		
-		if(removeBotSetting.isToggled()) {
+		if(removeBotSetting.isToggled() && mc.theWorld != null && ++removeBotCooldown >= 4) {
+			removeBotCooldown = 0;
+
 			for(Entity entity : mc.theWorld.loadedEntityList) {
 				if(entity.isInvisible() && !ServerUtils.isInTablist(entity)) {
 					mc.theWorld.removeEntity(entity);

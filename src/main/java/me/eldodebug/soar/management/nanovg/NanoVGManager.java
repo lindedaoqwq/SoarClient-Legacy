@@ -176,8 +176,8 @@ public class NanoVGManager {
     	
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         float tick = (System.currentTimeMillis() % 3600L) / 570F;
-        gradientCos = (float) gradientCos;
-        gradientSin = (float) gradientSin;
+        gradientCos = MathUtils.cos(tick);
+        gradientSin = MathUtils.sin(tick);
         NanoVG.nvgBeginFrame(nvg, mc.displayWidth, mc.displayHeight, 1);
         
         if(scale) {

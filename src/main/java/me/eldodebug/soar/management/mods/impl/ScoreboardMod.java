@@ -29,6 +29,12 @@ public class ScoreboardMod extends HUDMod {
 
 	private ScoreObjective objective;
 	private boolean isFirstLoad;
+
+	private static final long SCORE_SNAPSHOT_INTERVAL_MS = 250L;
+	private final java.util.ArrayList<Score> displayScores = new java.util.ArrayList<Score>();
+	private long lastScoreSnapshot;
+	private ScoreObjective snapshotObjective;
+	private int cachedMaxWidth;
 	
 	private BooleanSetting backgroundSetting = new BooleanSetting(TranslateText.BACKGROUND, this, true);
 	private BooleanSetting numberSetting = new BooleanSetting(TranslateText.NUMBER, this, true);
@@ -52,44 +58,59 @@ public class ScoreboardMod extends HUDMod {
 		}
 		
 		if(objective != null) {
-			
+
 			Scoreboard scoreboard = objective.getScoreboard();
-			Collection<Score> scores = scoreboard.getSortedScores(objective);
-			List<Score> filteredScores = Lists.newArrayList(Iterables.filter(scores, p_apply_1_ -> p_apply_1_.getPlayerName() != null && !p_apply_1_.getPlayerName().startsWith("#")));
-			Collections.reverse(filteredScores);
-			
+			long now = System.currentTimeMillis();
+
+			// getSortedScores() sorts the whole score list every frame. The
+			// order only changes when server packets arrive, so refresh it a
+			// few times per second; point values are still read live below.
+			if (snapshotObjective != objective || now - lastScoreSnapshot > SCORE_SNAPSHOT_INTERVAL_MS) {
+
+				lastScoreSnapshot = now;
+				snapshotObjective = objective;
+
+				Collection<Score> scores = scoreboard.getSortedScores(objective);
+				List<Score> filteredScores = Lists.newArrayList(Iterables.filter(scores, p_apply_1_ -> p_apply_1_.getPlayerName() != null && !p_apply_1_.getPlayerName().startsWith("#")));
+				Collections.reverse(filteredScores);
+
+				if(filteredScores.size() > 15) {
+					filteredScores = Lists.newArrayList(Iterables.skip(filteredScores, filteredScores.size() - 15));
+				}
+
+				displayScores.clear();
+				displayScores.addAll(filteredScores);
+
+				int width = fr.getStringWidth(objective.getDisplayName());
+
+				for(Score score : displayScores) {
+
+					ScorePlayerTeam scoreplayerteam = scoreboard.getPlayersTeam(score.getPlayerName());
+					String s = ScorePlayerTeam.formatPlayerName(scoreplayerteam, score.getPlayerName());
+
+					if(numberSetting.isToggled()) {
+						s += ": " + EnumChatFormatting.RED + score.getScorePoints();
+					}
+
+					width = Math.max(width, mc.fontRendererObj.getStringWidth(s));
+				}
+
+				cachedMaxWidth = width;
+			}
+
 			nvg.setupAndDraw(() -> {
 				if(shadowSetting.isToggled()) {
 					this.drawShadow(0, 0, this.getWidth() / this.getScale(), this.getHeight() / this.getScale(), 0);
 				}
 			});
-			
-			if(filteredScores.size() > 15) {
-				scores = Lists.newArrayList(Iterables.skip(filteredScores, scores.size() - 15));
-			} else {
-				scores = filteredScores;
-			}
-			
-			int maxWidth = fr.getStringWidth(objective.getDisplayName());
-			
-			for(Score score : scores) {
-				
-				ScorePlayerTeam scoreplayerteam = scoreboard.getPlayersTeam(score.getPlayerName());
-				String s = ScorePlayerTeam.formatPlayerName(scoreplayerteam, score.getPlayerName());
-				
-				if(numberSetting.isToggled()) {
-					 s +=  ": " + EnumChatFormatting.RED + score.getScorePoints();
-				}
-				
-				maxWidth = Math.max(maxWidth, mc.fontRendererObj.getStringWidth(s));
-			}
-			
+
+			int maxWidth = cachedMaxWidth;
 			int index = 0;
 			
 			GlUtils.startScale(this.getX(), this.getY(), this.getScale());
 			
-			for(Score score : scores) {
-				
+			for(Score score : displayScores) {
+
 				index++;
 				
 				ScorePlayerTeam scoreplayerteam = scoreboard.getPlayersTeam(score.getPlayerName());
@@ -104,7 +125,7 @@ public class ScoreboardMod extends HUDMod {
 					fr.drawString(scorePoints, (this.getX() + 2 + maxWidth + 2) - fr.getStringWidth(scorePoints), this.getY() + (index * fr.FONT_HEIGHT) + 1, 553648127);
 				}
 				
-				if(index == scores.size()) {
+				if(index == displayScores.size()) {
 					
 					String displayName = objective.getDisplayName();
 					

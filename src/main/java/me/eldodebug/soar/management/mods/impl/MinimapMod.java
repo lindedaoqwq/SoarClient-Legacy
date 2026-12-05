@@ -31,6 +31,10 @@ public class MinimapMod extends HUDMod {
 	
 	private ScreenStencil stencil = new ScreenStencil();
 	private ChunkAtlas chunkAtlas;
+
+	private int lastAtlasChunkX = Integer.MIN_VALUE;
+	private int lastAtlasChunkZ = Integer.MIN_VALUE;
+	private long lastAtlasLoadMs;
 	
 	public MinimapMod() {
 		super(TranslateText.MINIMAP, TranslateText.MINIMAP_DESCRIPTION);
@@ -73,7 +77,19 @@ public class MinimapMod extends HUDMod {
         double z = lerp(p.prevPosZ, p.posZ, partialTicks);
         double yaw = lerp(p.prevRotationYaw, p.rotationYaw, partialTicks);
         
-        chunkAtlas.loadChunks((int) x >> 4, (int) z >> 4);
+        int chunkX = (int) x >> 4;
+        int chunkZ = (int) z >> 4;
+        long now = System.currentTimeMillis();
+
+        // loadChunks walks the whole atlas and scans for newly loaded chunks;
+        // doing it every frame was pure overhead. Reposition when crossing a
+        // chunk boundary, and occasionally to pick up streamed-in chunks.
+        if (chunkX != lastAtlasChunkX || chunkZ != lastAtlasChunkZ || now - lastAtlasLoadMs > 1000L) {
+            lastAtlasChunkX = chunkX;
+            lastAtlasChunkZ = chunkZ;
+            lastAtlasLoadMs = now;
+            chunkAtlas.loadChunks(chunkX, chunkZ);
+        }
         
         RenderUtils.drawRect(this.getX(), this.getY(), this.getWidth(), this.getHeight(), new Color(138, 176, 254));
         

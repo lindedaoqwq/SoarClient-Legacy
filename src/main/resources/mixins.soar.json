@@ -76,6 +76,7 @@
       "optifine.MixinLightMap",
       "render.MixinAmbientOcclusionFace",
       "render.MixinBlockModelRenderer",
+      "render.MixinEffectRenderer",
       "render.MixinEntityRenderer",
       "render.MixinInventoryEffectRenderer",
       "render.MixinItemRenderer",
@@ -104,6 +105,7 @@
       "world.MixinWorld",
       "world.MixinWorldChunkManager",
       "world.MixinWorldClient",
-      "world.MixinWorldInfo"
+      "world.MixinWorldInfo",
+      "world.MixinRegionFile"
     ]
   }
