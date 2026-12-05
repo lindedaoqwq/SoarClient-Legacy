@@ -12,6 +12,9 @@ import net.minecraft.potion.Potion;
 public class PotionCounterMod extends SimpleHUDMod {
 
 	private BooleanSetting iconSetting = new BooleanSetting(TranslateText.ICON, this, true);
+
+	private int cachedAmount;
+	private long lastScanMs;
 	
 	public PotionCounterMod() {
 		super(TranslateText.POTION_COUNTER, TranslateText.POTION_COUNTER_DESCRIPTION);
@@ -24,10 +27,17 @@ public class PotionCounterMod extends SimpleHUDMod {
 	
 	@Override
 	public String getText() {
-		
-		int amount = PlayerUtils.getPotionsFromInventory(Potion.heal);
-		
-		return amount + " " + (amount <= 1 ? "pot" : "pots");
+
+		long now = System.currentTimeMillis();
+
+		// 44 inventory slots plus potion effect lists do not need to be
+		// scanned every frame.
+		if (now - lastScanMs > 500L || mc.thePlayer == null) {
+			lastScanMs = now;
+			cachedAmount = mc.thePlayer == null ? 0 : PlayerUtils.getPotionsFromInventory(Potion.heal);
+		}
+
+		return cachedAmount + " " + (cachedAmount <= 1 ? "pot" : "pots");
 	}
 	
 	@Override

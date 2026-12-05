@@ -49,6 +49,13 @@ public class EntityCullingMod extends Mod {
     
     private NumberSetting delaySetting = new NumberSetting(TranslateText.DELAY, this, 2, 1, 3, true);
     private NumberSetting distanceSetting = new NumberSetting(TranslateText.DISTANCE, this, 45, 10, 150, true);
+
+    // GPU occlusion queries are expensive on mobile ANGLE/gl4es. Poll and
+    // submit them at a fixed, much lower rate instead of once per frame.
+    private static final long QUERY_POLL_INTERVAL_MS = 200L;
+    private static final int MAX_QUERY_SUBMISSIONS_PER_TICK = 24;
+    private long lastQueryPollMs;
+    private int queryCursor;
     
 	public EntityCullingMod() {
 		super(TranslateText.ENTITY_CULLING, TranslateText.ENTITY_CULLING_DESCRIPTIONN, ModCategory.OTHER);
@@ -170,6 +177,16 @@ public class EntityCullingMod extends Mod {
     }
     
     private void check() {
+
+        long nowMs = System.currentTimeMillis();
+
+        if (nowMs - lastQueryPollMs < QUERY_POLL_INTERVAL_MS) {
+            return;
+        }
+
+        lastQueryPollMs = nowMs;
+        queryCursor = 0;
+
         long delay = 0;
 
         switch (delaySetting.getValueInt() - 1) {
@@ -209,9 +226,18 @@ public class EntityCullingMod extends Mod {
 
     private boolean checkEntity(Entity entity) {
         OcclusionQuery query = queries.computeIfAbsent(entity.getUniqueID(), OcclusionQuery::new);
-        
-        if (query.refresh) {
+
+        // Only a few entities get a new query per poll; the rest keep their
+        // previous result until the cursor reaches them again.
+        if (query.refresh && queryCursor < MAX_QUERY_SUBMISSIONS_PER_TICK) {
+            queryCursor++;
             query.nextQuery = getQuery();
+
+            if (query.nextQuery == 0) {
+                query.refresh = false;
+                return query.occluded;
+            }
+
             query.refresh = false;
             int mode = SUPPORT_NEW_GL ? GL33.GL_ANY_SAMPLES_PASSED : GL15.GL_SAMPLES_PASSED;
             GL15.glBeginQuery(mode, query.nextQuery);

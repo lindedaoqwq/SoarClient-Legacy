@@ -19,6 +19,16 @@ import net.minecraft.item.ItemStack;
 
 public class ArmorStatusMod extends HUDMod {
 
+	// Preview stacks are immutable and were recreated every frame.
+	private static final ItemStack[] PREVIEW_STACKS = new ItemStack[4];
+
+	static {
+		PREVIEW_STACKS[3] = new ItemStack(Items.diamond_helmet);
+		PREVIEW_STACKS[2] = new ItemStack(Items.diamond_chestplate);
+		PREVIEW_STACKS[1] = new ItemStack(Items.diamond_leggings);
+		PREVIEW_STACKS[0] = new ItemStack(Items.diamond_boots);
+	}
+
 	private ComboSetting modeSetting = new ComboSetting(TranslateText.MODE, this, TranslateText.HORIZONTAL, new ArrayList<Option>(Arrays.asList(
 			new Option(TranslateText.VERTICAL), new Option(TranslateText.HORIZONTAL))));
 	private BooleanSetting valueSetting = new BooleanSetting(TranslateText.VALUE, this, false);
@@ -32,15 +42,8 @@ public class ArmorStatusMod extends HUDMod {
 		
 		boolean vertical = modeSetting.getOption().getTranslate().equals(TranslateText.VERTICAL);
 		
-		ItemStack[] fakeStack = new ItemStack[4];
-		
-		fakeStack[3] = new ItemStack(Items.diamond_helmet);
-		fakeStack[2] = new ItemStack(Items.diamond_chestplate);
-		fakeStack[1] = new ItemStack(Items.diamond_leggings);
-		fakeStack[0] = new ItemStack(Items.diamond_boots);
-		
 		GlUtils.startScale(this.getX(), this.getY(), this.getScale());
-		this.renderItems(this.isEditing() ? fakeStack : mc.thePlayer.inventory.armorInventory, vertical);
+		this.renderItems(this.isEditing() ? PREVIEW_STACKS : mc.thePlayer.inventory.armorInventory, vertical);
 		GlUtils.stopScale();
 		
 		this.setWidth(vertical ? 16 : 16 * 4);

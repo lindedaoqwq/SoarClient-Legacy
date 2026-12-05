@@ -6,6 +6,7 @@ import me.eldodebug.soar.management.language.TranslateText;
 import me.eldodebug.soar.management.mods.SimpleHUDMod;
 import me.eldodebug.soar.management.mods.settings.impl.BooleanSetting;
 import me.eldodebug.soar.management.nanovg.font.Icon;
+import me.eldodebug.soar.utils.ServerUtils;
 
 public class PlayerCounterMod extends SimpleHUDMod {
 
@@ -22,7 +23,7 @@ public class PlayerCounterMod extends SimpleHUDMod {
 	
 	@Override
 	public String getText() {
-		return "Player: " + mc.thePlayer.sendQueue.getPlayerInfoMap().size();
+		return "Player: " + ServerUtils.getTablistSize();
 	}
 	
 	@Override

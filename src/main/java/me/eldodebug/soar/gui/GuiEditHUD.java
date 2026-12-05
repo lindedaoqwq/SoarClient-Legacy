@@ -56,6 +56,7 @@ public class GuiEditHUD extends GuiScreen {
 		Soar instance = Soar.getInstance();
 		NanoVGManager nvg = instance.getNanoVGManager();
 		ColorPalette palette = instance.getColorManager().getPalette();
+		final Color guideColor = instance.getColorManager().getCurrentColor().getInterpolateColor();
 
 	    snapping = false;
 	    
@@ -140,49 +141,49 @@ public class GuiEditHUD extends GuiScreen {
 							int mod2Height = m2.getHeight();
 							
 			                if (MathUtils.isInRange(mod2X, modX - snapRange, modX + snapRange)) {
-			                	nvg.drawRect(mod2X, 0, 0.5F, sr.getScaledHeight(), new Color(217, 60, 255));
+			                	nvg.drawRect(mod2X, 0, 0.5F, sr.getScaledHeight(), guideColor);
 			                    snapping = true;
 			                    m.setX(mod2X);
 			                }
 
 			                if (MathUtils.isInRange(mod2Y, modY - snapRange, modY + snapRange)) {
-			                	nvg.drawRect(0, mod2Y, sr.getScaledWidth(), 0.5F, new Color(217, 60, 255));
+			                	nvg.drawRect(0, mod2Y, sr.getScaledWidth(), 0.5F, guideColor);
 			                    snapping = true;
 			                    m.setY(mod2Y);
 			                }
 
 			                if (MathUtils.isInRange(mod2X + mod2Width, modX - snapRange, modX + snapRange)) {
-			                	nvg.drawRect(mod2X + mod2Width, 0, 0.5F, sr.getScaledHeight(), new Color(217, 60, 255));
+			                	nvg.drawRect(mod2X + mod2Width, 0, 0.5F, sr.getScaledHeight(), guideColor);
 			                    snapping = true;
 			                    m.setX(mod2X + mod2Width);
 			                }
 
 			                if (MathUtils.isInRange(mod2Y + mod2Height, modY - snapRange, modY + snapRange)) {
-			                	nvg.drawRect(0, mod2Y + mod2Height, sr.getScaledWidth(), 0.5F, new Color(217, 60, 255));
+			                	nvg.drawRect(0, mod2Y + mod2Height, sr.getScaledWidth(), 0.5F, guideColor);
 			                    snapping = true;
 			                    m.setY(mod2Y + mod2Height);
 			                }
 
 			                if (MathUtils.isInRange(mod2X, modX + modWidth - snapRange, modX + modWidth + snapRange)) {
-			                	nvg.drawRect(mod2X, 0, 0.5F, sr.getScaledHeight(), new Color(217, 60, 255));
+			                	nvg.drawRect(mod2X, 0, 0.5F, sr.getScaledHeight(), guideColor);
 			                    snapping = true;
 			                    m.setX(mod2X - modWidth);
 			                }
 
 			                if (MathUtils.isInRange(mod2Y, modY + modHeight - snapRange, modY + modHeight + snapRange)) {
-			                	nvg.drawRect(0, mod2Y, sr.getScaledWidth(), 0.5F, new Color(217, 60, 255));
+			                	nvg.drawRect(0, mod2Y, sr.getScaledWidth(), 0.5F, guideColor);
 			                    snapping = true;
 			                    m.setY(mod2Y - modHeight);
 			                }
 
 			                if (MathUtils.isInRange(mod2X + mod2Width, modX + modWidth - snapRange, modX + modWidth + snapRange)) {
-			                	nvg.drawRect(mod2X + mod2Width, 0, 0.5F, sr.getScaledHeight(), new Color(217, 60, 255));
+			                	nvg.drawRect(mod2X + mod2Width, 0, 0.5F, sr.getScaledHeight(), guideColor);
 			                    snapping = true;
 			                    m.setX(mod2X + mod2Width - modWidth);
 			                }
 			                
 			                if (MathUtils.isInRange(mod2Y + mod2Height, modY + modHeight - snapRange, modY + modHeight + snapRange)) {
-			                    nvg.drawRect(0, mod2Y + mod2Height, sr.getScaledWidth(), 0.5F, new Color(217, 60, 255));
+			                    nvg.drawRect(0, mod2Y + mod2Height, sr.getScaledWidth(), 0.5F, guideColor);
 			                    snapping = true;
 			                    m.setY(mod2Y + mod2Height - modHeight);
 			                }
