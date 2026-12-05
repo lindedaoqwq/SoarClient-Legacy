@@ -104,6 +104,7 @@
       "world.MixinWorld",
       "world.MixinWorldChunkManager",
       "world.MixinWorldClient",
-      "world.MixinWorldInfo"
+      "world.MixinWorldInfo",
+      "world.MixinRegionFile"
     ]
   }
